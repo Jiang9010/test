@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>投票管理</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family:"PingFang SC","Microsoft YaHei",sans-serif; background:#f6f8fb; margin:0; color:#1f2937; }
+    .container { max-width:1000px; margin:0 auto; padding:32px 20px 60px; }
+    .panel { background:#fff; border:1px solid #e5e7eb; border-radius:20px; padding:24px; box-shadow:0 10px 30px rgba(15,23,42,.08); margin-bottom:20px; }
+    h1,h2 { margin-top:0; }
+    button { border:none; border-radius:12px; padding:10px 14px; cursor:pointer; font-size:14px; margin-right:10px; }
+    .primary { background:#2563eb; color:#fff; }
+    .danger { background:#dc2626; color:#fff; }
+    .secondary { background:#fff; border:1px solid #e5e7eb; }
+    table { width:100%; border-collapse:collapse; }
+    th,td { text-align:left; padding:10px; border-bottom:1px solid #edf2f7; font-size:14px; }
+    th { background:#f9fafb; color:#6b7280; }
+    .muted { color:#6b7280; font-size:13px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    textarea { width:100%; min-height:240px; border-radius:12px; border:1px solid #e5e7eb; padding:12px; font-family:monospace; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="panel">
+    <h1>投票管理页面</h1>
+    <p class="muted">这个页面用于查看实时票数、重置票数、导出结果。管理员口令默认为 <strong>admin123</strong>，建议首次使用后在 <code>server.js</code> 里改掉。</p>
+    <div class="row">
+      <input id="tokenInput" type="password" placeholder="输入管理员口令" style="padding:10px 12px;border:1px solid #e5e7eb;border-radius:12px;min-width:240px;">
+      <button class="primary" id="loginBtn">验证口令</button>
+      <button class="secondary" id="refreshBtn">刷新数据</button>
+      <button class="danger" id="resetBtn">重置票数</button>
+      <button class="secondary" id="exportBtn">导出 JSON</button>
+    </div>
+    <p class="muted" id="status">等待连接…</p>
+  </div>
+
+  <div class="panel">
+    <h2>实时排名</h2>
+    <table>
+      <thead><tr><th style="width:80px;">排名</th><th>主题</th><th style="width:100px;">票数</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>导出结果</h2>
+    <textarea id="exportBox" readonly></textarea>
+  </div>
+</div>
+
+<script>
+const socket = io();
+let token = "";
+let latest = null;
+
+function setStatus(msg) {{
+  document.getElementById('status').textContent = msg;
+}}
+
+function renderTable(data) {{
+  latest = data;
+  const topics = data.topics.map((t, i) => ({{ title: t.title, votes: data.counts[i] }}))
+    .sort((a,b) => b.votes - a.votes || a.title.localeCompare(b.title, 'zh-CN'));
+  document.getElementById('tbody').innerHTML = topics.map((item, idx) => `<tr><td>${{idx+1}}</td><td>${{item.title}}</td><td>${{item.votes}}</td></tr>`).join('');
+  document.getElementById('exportBox').value = JSON.stringify(data, null, 2);
+}}
+
+socket.on('connect', () => {{
+  setStatus('已连接服务器');
+  socket.emit('admin:get');
+}});
+
+socket.on('admin:data', (data) => {{
+  renderTable(data);
+}});
+
+socket.on('state:update', () => {{
+  socket.emit('admin:get');
+}});
+
+socket.on('admin:ok', (msg) => {{
+  setStatus(msg || '操作成功');
+  socket.emit('admin:get');
+}});
+
+socket.on('admin:error', (msg) => {{
+  setStatus(msg || '操作失败');
+}});
+
+document.getElementById('loginBtn').addEventListener('click', () => {{
+  token = document.getElementById('tokenInput').value.trim();
+  if (!token) return setStatus('请先输入管理员口令');
+  setStatus('口令已输入，可执行管理操作');
+}});
+
+document.getElementById('refreshBtn').addEventListener('click', () => {{
+  socket.emit('admin:get');
+}});
+
+document.getElementById('resetBtn').addEventListener('click', () => {{
+  if (!token) return setStatus('请先输入管理员口令');
+  if (!confirm('确认重置所有票数和投票记录？')) return;
+  socket.emit('admin:reset', token);
+}});
+
+document.getElementById('exportBtn').addEventListener('click', () => {{
+  if (!latest) return;
+  const blob = new Blob([JSON.stringify(latest, null, 2)], {{type:'application/json;charset=utf-8'}});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'vote-results.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}});
+</script>
+</body>
+</html>
